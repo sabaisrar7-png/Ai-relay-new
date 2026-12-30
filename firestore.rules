@@ -1,0 +1,142 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidProvider(provider) {
+      return provider is string && provider in ['GEMINI', 'CHATGPT', 'CLAUDE', 'DEEPSEEK', 'GROK', 'QWEN'];
+    }
+
+    function isValidUserPreferences(data) {
+      return data.preferredGeminiMode is string &&
+             data.preferredGeminiMode in ['BALANCED', 'FAST'] &&
+             isValidProvider(data.defaultProvider) &&
+             data.defaultOpenRouterModelId is string &&
+             data.defaultOpenRouterModelId.size() >= 1 &&
+             data.defaultOpenRouterModelId.size() <= 120 &&
+             data.copyOnlyLocked is bool &&
+             data.copyOnlyLocked == true &&
+             data.defaultRelayOrder is list &&
+             data.defaultRelayOrder.size() >= 1 &&
+             data.defaultRelayOrder.size() <= 6 &&
+             isValidProvider(data.defaultRelayOrder[0]) &&
+             data.hapticsEnabled is bool &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidTeamPreset(data) {
+      return data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 60 &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 200)) &&
+             data.step1Role is string && data.step1Role.size() >= 1 && data.step1Role.size() <= 40 &&
+             data.step2Role is string && data.step2Role.size() >= 1 && data.step2Role.size() <= 40 &&
+             data.step3Role is string && data.step3Role.size() >= 1 && data.step3Role.size() <= 40 &&
+             data.step1ModelId is string && data.step1ModelId.size() >= 1 && data.step1ModelId.size() <= 120 &&
+             data.step2ModelId is string && data.step2ModelId.size() >= 1 && data.step2ModelId.size() <= 120 &&
+             data.step3ModelId is string && data.step3ModelId.size() >= 1 && data.step3ModelId.size() <= 120 &&
+             data.step1PromptTemplate is string && data.step1PromptTemplate.size() >= 1 && data.step1PromptTemplate.size() <= 600 &&
+             data.step2PromptTemplate is string && data.step2PromptTemplate.size() >= 1 && data.step2PromptTemplate.size() <= 600 &&
+             data.step3PromptTemplate is string && data.step3PromptTemplate.size() >= 1 && data.step3PromptTemplate.size() <= 600 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/preferences/{prefDocId} {
+      allow get: if isOwner(userId) && isValidId(prefDocId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(prefDocId) &&
+                       incoming().keys().hasAll([
+                         'preferredGeminiMode', 'defaultProvider', 'defaultOpenRouterModelId',
+                         'copyOnlyLocked', 'defaultRelayOrder', 'hapticsEnabled',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'preferredGeminiMode', 'defaultProvider', 'defaultOpenRouterModelId',
+                         'copyOnlyLocked', 'defaultRelayOrder', 'hapticsEnabled',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserPreferences(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(prefDocId) &&
+                       isValidUserPreferences(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'preferredGeminiMode', 'defaultProvider', 'defaultOpenRouterModelId',
+                         'copyOnlyLocked', 'defaultRelayOrder', 'hapticsEnabled',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(prefDocId);
+    }
+
+    match /users/{userId}/teamPresets/{presetId} {
+      allow get: if isOwner(userId) && isValidId(presetId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(presetId) &&
+                       incoming().keys().hasAll([
+                         'title',
+                         'step1Role', 'step2Role', 'step3Role',
+                         'step1ModelId', 'step2ModelId', 'step3ModelId',
+                         'step1PromptTemplate', 'step2PromptTemplate', 'step3PromptTemplate',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'title', 'description',
+                         'step1Role', 'step2Role', 'step3Role',
+                         'step1ModelId', 'step2ModelId', 'step3ModelId',
+                         'step1PromptTemplate', 'step2PromptTemplate', 'step3PromptTemplate',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidTeamPreset(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(presetId) &&
+                       isValidTeamPreset(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'description',
+                         'step1Role', 'step2Role', 'step3Role',
+                         'step1ModelId', 'step2ModelId', 'step3ModelId',
+                         'step1PromptTemplate', 'step2PromptTemplate', 'step3PromptTemplate',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(presetId);
+    }
+  }
+}

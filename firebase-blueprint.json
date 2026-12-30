@@ -1,0 +1,142 @@
+{
+  "entities": {
+    "UserPreferences": {
+      "title": "User Preferences",
+      "description": "Non-secret cross-device preferences for AI Relay Studio synced per authenticated user. Never stores API keys, cookies, or PII.",
+      "type": "object",
+      "properties": {
+        "preferredGeminiMode": {
+          "type": "string",
+          "enum": ["BALANCED", "FAST"],
+          "description": "Default Gemini model profile via Firebase AI Logic."
+        },
+        "defaultProvider": {
+          "type": "string",
+          "enum": ["GEMINI", "CHATGPT", "CLAUDE", "DEEPSEEK", "GROK", "QWEN"],
+          "description": "Default active AI provider tab."
+        },
+        "defaultOpenRouterModelId": {
+          "type": "string",
+          "description": "Default OpenRouter model identifier when optional OpenRouter key is configured locally."
+        },
+        "copyOnlyLocked": {
+          "type": "boolean",
+          "description": "Locks external relay strictly to copy-only mode to prevent Android link hijacking."
+        },
+        "defaultRelayOrder": {
+          "type": "array",
+          "description": "Ordered list of provider keys used by Copy & Next relay."
+        },
+        "hapticsEnabled": {
+          "type": "boolean",
+          "description": "Whether tactile haptics are enabled for relay and timeline snaps."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp() on update."
+        }
+      },
+      "required": [
+        "preferredGeminiMode",
+        "defaultProvider",
+        "defaultOpenRouterModelId",
+        "copyOnlyLocked",
+        "defaultRelayOrder",
+        "hapticsEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TeamPreset": {
+      "title": "Team Pipeline Preset",
+      "description": "Reusable 3-step sequential AI Team pipeline configuration stored per user.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Short preset name."
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional brief description of the 3-step workflow."
+        },
+        "step1Role": {
+          "type": "string",
+          "description": "Role label for Step 1."
+        },
+        "step2Role": {
+          "type": "string",
+          "description": "Role label for Step 2."
+        },
+        "step3Role": {
+          "type": "string",
+          "description": "Role label for Step 3."
+        },
+        "step1ModelId": {
+          "type": "string",
+          "description": "Model ID assigned to Step 1."
+        },
+        "step2ModelId": {
+          "type": "string",
+          "description": "Model ID assigned to Step 2."
+        },
+        "step3ModelId": {
+          "type": "string",
+          "description": "Model ID assigned to Step 3."
+        },
+        "step1PromptTemplate": {
+          "type": "string",
+          "description": "Template prompt for Step 1."
+        },
+        "step2PromptTemplate": {
+          "type": "string",
+          "description": "Template prompt for Step 2."
+        },
+        "step3PromptTemplate": {
+          "type": "string",
+          "description": "Template prompt for Step 3."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp() on update."
+        }
+      },
+      "required": [
+        "title",
+        "step1Role",
+        "step2Role",
+        "step3Role",
+        "step1ModelId",
+        "step2ModelId",
+        "step3ModelId",
+        "step1PromptTemplate",
+        "step2PromptTemplate",
+        "step3PromptTemplate",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/preferences/{prefDocId}": {
+      "schema": { "$ref": "#/entities/UserPreferences" },
+      "description": "User-scoped non-secret preferences document (typically doc ID 'settings')."
+    },
+    "/users/{userId}/teamPresets/{presetId}": {
+      "schema": { "$ref": "#/entities/TeamPreset" },
+      "description": "User-scoped reusable 3-step AI Team pipeline presets."
+    }
+  }
+}

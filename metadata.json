@@ -1,0 +1,6 @@
+{
+  "name": "AI Relay",
+  "description": "Native Android AI Relay Studio with Gemini streaming via Firebase AI Logic, optional on-device OpenRouter $0 :free models, persistent WebView relay tabs, 3-step Team pipeline, 3D Blender script studio, and Media3 MP4 video editor.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
