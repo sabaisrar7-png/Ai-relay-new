@@ -290,6 +290,12 @@ class TeamViewModel(
     }
 
     fun updateStepModel(stepNumber: Int, modelId: String) {
+        if (!_uiState.value.freeRoutersEnabled && modelId.endsWith(":free")) {
+            _uiState.update {
+                it.copy(notice = "Free agent routers are OFF. Turn them on in Settings to use :free models.")
+            }
+            return
+        }
         _uiState.update { state ->
             state.copy(
                 steps = state.steps.map {
@@ -323,6 +329,7 @@ class TeamViewModel(
         val clean = title.trim()
         if (clean.isEmpty()) return
         val steps = _uiState.value.steps
+        if (steps.size < 3) return
         val preset = TeamPreset(
             title = clean.take(60),
             description = "${steps[0].role} -> ${steps[1].role} -> ${steps[2].role}",
@@ -446,6 +453,24 @@ class TeamViewModel(
                     updateStep(stepNumber) { it.copy(outputText = accumulated, isStreaming = true) }
                 }
             } else {
+                if (step.modelId.endsWith(":free") && !_uiState.value.freeRoutersEnabled) {
+                    updateStep(stepNumber) {
+                        it.copy(
+                            isStreaming = false,
+                            error = "Free agent routers are turned OFF in Settings. Switch this step's model or enable them in Settings."
+                        )
+                    }
+                    return null
+                }
+                if (!keyVault.hasOpenRouterKey.value) {
+                    updateStep(stepNumber) {
+                        it.copy(
+                            isStreaming = false,
+                            error = "Add an optional OpenRouter API key in Settings to run non-Gemini steps automatically."
+                        )
+                    }
+                    return null
+                }
                 openRouterRepo.streamChat(
                     prompt = prompt,
                     modelId = step.modelId,
@@ -474,12 +499,13 @@ class TeamViewModel(
             _uiState.update { state ->
                 val prev = state.sessionUsage
                 val label = if (step.modelId.startsWith("gemini:")) "Gemini" else step.role
+                val allExact = if (prev.totalMessages == 0) usage.isExact else prev.hasExactCount && usage.isExact
                 state.copy(
                     sessionUsage = prev.copy(
                         totalMessages = prev.totalMessages + 1,
                         totalPromptTokens = prev.totalPromptTokens + usage.promptTokens,
                         totalCompletionTokens = prev.totalCompletionTokens + usage.completionTokens,
-                        hasExactCount = prev.hasExactCount || usage.isExact,
+                        hasExactCount = allExact,
                         byProvider = prev.byProvider + (label to ((prev.byProvider[label] ?: 0) + usage.totalTokens))
                     )
                 )

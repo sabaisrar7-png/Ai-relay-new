@@ -169,7 +169,9 @@ class OpenRouterRepository(
                         throw e
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (_: Exception) {
+                    } catch (e: IOException) {
+                        throw e
+                    } catch (_: org.json.JSONException) {
                         // Skip malformed SSE heartbeat frames safely
                     }
                 }

@@ -100,11 +100,9 @@ class AccountPreferencesStore(context: Context) {
             return Result.failure(IllegalArgumentException("Enter a valid https:// link."))
         }
         val uri = runCatching { Uri.parse(cleanUrl) }.getOrNull()
-        val scheme = uri?.scheme?.lowercase()
-        val host = uri?.host
-        if (scheme != "https" || host.isNullOrBlank()) {
+        if (!isSafeExternalHttpsUrl(uri)) {
             return Result.failure(
-                IllegalArgumentException("Only secure https:// links are allowed.")
+                IllegalArgumentException("Only public https:// links (no local IPs or credentials) are allowed.")
             )
         }
         if (_state.value.customTabs.any { it.url.equals(cleanUrl, ignoreCase = true) }) {
@@ -151,9 +149,7 @@ class AccountPreferencesStore(context: Context) {
                     val name = obj.optString("name")
                     val url = obj.optString("url")
                     val uri = runCatching { Uri.parse(url) }.getOrNull()
-                    if (id.isNotBlank() && name.isNotBlank() &&
-                        uri?.scheme?.lowercase() == "https" && !uri.host.isNullOrBlank()
-                    ) {
+                    if (id.isNotBlank() && name.isNotBlank() && isSafeExternalHttpsUrl(uri)) {
                         add(CustomAiTab(id = id, name = name, url = url))
                     }
                 }
@@ -168,6 +164,22 @@ class AccountPreferencesStore(context: Context) {
         private const val KEY_OPENED_INTRO_PROVIDERS = "opened_intro_providers"
         private const val KEY_ENABLED_EXTRA_BUILT_INS = "enabled_extra_built_ins"
         private const val KEY_CUSTOM_TABS_JSON = "custom_ai_tabs_json"
+
+        private val PRIVATE_IPV4_REGEX = Regex(
+            "^(10\\.|127\\.|0\\.|169\\.254\\.|192\\.168\\.|172\\.(1[6-9]|2[0-9]|3[0-1])\\.).*"
+        )
+
+        fun isSafeExternalHttpsUrl(uri: Uri?): Boolean {
+            if (uri == null) return false
+            if (uri.scheme?.lowercase() != "https") return false
+            if (!uri.userInfo.isNullOrEmpty()) return false
+            val host = uri.host?.lowercase()?.trim()?.trim('[', ']') ?: return false
+            if (host.isBlank()) return false
+            if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return false
+            if (host == "::1" || host == "0:0:0:0:0:0:0:1" || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80")) return false
+            if (PRIVATE_IPV4_REGEX.matches(host)) return false
+            return true
+        }
 
         val INTRO_PROVIDERS = listOf(
             AiProvider.CHATGPT,

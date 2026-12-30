@@ -4,14 +4,17 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.browser.customtabs.CustomTabColorSchemeParams
 import androidx.browser.customtabs.CustomTabsIntent
+import com.example.data.AccountPreferencesStore
 import com.example.data.AiProvider
 
 /**
@@ -53,11 +56,17 @@ class RelayWebViewPool(
             webView.settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
-                databaseEnabled = true
                 allowFileAccess = false
                 allowContentAccess = false
+                @Suppress("DEPRECATION")
+                allowFileAccessFromFileURLs = false
+                @Suppress("DEPRECATION")
+                allowUniversalAccessFromFileURLs = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 setSupportMultipleWindows(false)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    safeBrowsingEnabled = true
+                }
                 // Standard Android WebView User-Agent preserved verbatim (zero spoofing).
             }
 
@@ -73,6 +82,10 @@ class RelayWebViewPool(
                         onBlockedExternalLaunch("Blocked $scheme:// app launch to keep navigation inside AI Relay.")
                         return true
                     }
+                    if (!AccountPreferencesStore.isSafeExternalHttpsUrl(uri)) {
+                        onBlockedExternalLaunch("Blocked local or credentialed URL inside AI Relay.")
+                        return true
+                    }
                     return false
                 }
 
@@ -83,10 +96,10 @@ class RelayWebViewPool(
             }
 
             val parsed = runCatching { Uri.parse(initialUrl) }.getOrNull()
-            if (parsed?.scheme?.lowercase() == "https" && !parsed.host.isNullOrBlank()) {
+            if (AccountPreferencesStore.isSafeExternalHttpsUrl(parsed)) {
                 webView.loadUrl(initialUrl)
             } else {
-                onBlockedExternalLaunch("Blocked non-HTTPS AI tab URL.")
+                onBlockedExternalLaunch("Blocked unsafe or non-HTTPS AI tab URL.")
             }
             webView
         }
@@ -97,13 +110,18 @@ class RelayWebViewPool(
     }
 
     fun clearAllSessions(onCleared: () -> Unit = {}) {
-        views.values.forEach { it.clearCache(true) }
+        WebStorage.getInstance().deleteAllData()
+        views.values.forEach { webView ->
+            webView.clearCache(true)
+            webView.clearHistory()
+            webView.clearFormData()
+        }
         CookieManager.getInstance().removeAllCookies {
             CookieManager.getInstance().flush()
             views.forEach { (key, webView) ->
                 val targetUrl = urls[key] ?: return@forEach
                 val parsed = runCatching { Uri.parse(targetUrl) }.getOrNull()
-                if (parsed?.scheme?.lowercase() == "https" && !parsed.host.isNullOrBlank()) {
+                if (AccountPreferencesStore.isSafeExternalHttpsUrl(parsed)) {
                     webView.loadUrl(targetUrl)
                 }
             }

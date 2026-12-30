@@ -11,6 +11,7 @@ import com.example.data.GeminiTaskMode
 import com.example.data.InferenceEngine
 import com.example.data.LocalKeyVault
 import com.example.data.MessageRole
+import com.example.data.OpenRouterMissingKeyException
 import com.example.data.OpenRouterModel
 import com.example.data.OpenRouterModelCatalog
 import com.example.data.OpenRouterPaymentRequiredException
@@ -258,13 +259,23 @@ class ChatRelayViewModel(
     fun saveRelayReply(messageId: String, replyText: String) {
         val clean = replyText.trim()
         if (clean.isEmpty()) return
+        val existingMsg = _uiState.value.messages.firstOrNull { it.id == messageId } ?: return
+        val promptForEstimate = _uiState.value.messages
+            .takeWhile { it.id != messageId }
+            .lastOrNull { it.role == MessageRole.USER }
+            ?.text
+            .orEmpty()
+        val usage = UsageMetrics.estimateFromText(promptForEstimate, clean)
         updateAssistantMessage(messageId) {
             it.copy(
                 text = clean,
+                relayProvider = null,
                 isStreaming = false,
-                error = null
+                error = null,
+                usage = usage
             )
         }
+        recordUsage(existingMsg.providerLabel, usage)
         showNotice("Saved reply into your All-in-One thread.")
     }
 
@@ -299,7 +310,8 @@ class ChatRelayViewModel(
             .filter {
                 it.error == null &&
                     it.text.isNotBlank() &&
-                    (it.role == MessageRole.USER || (it.role == MessageRole.ASSISTANT && !it.text.startsWith("Prompt copied for ")))
+                    it.relayProvider == null &&
+                    (it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT)
             }
             .takeLast(6)
             .map { msg ->
@@ -442,6 +454,13 @@ class ChatRelayViewModel(
                         )
                     }
                     recordUsage("Gemini", finalUsage)
+                }
+            } catch (e: OpenRouterMissingKeyException) {
+                updateAssistantMessage(assistantMsgId) {
+                    it.copy(
+                        isStreaming = false,
+                        error = "Your saved OpenRouter key could not be unlocked. Re-enter it in Settings or switch to a web tab."
+                    )
                 }
             } catch (e: OpenRouterPaymentRequiredException) {
                 updateAssistantMessage(assistantMsgId) {
@@ -620,12 +639,13 @@ class ChatRelayViewModel(
         _uiState.update { state ->
             val prev = state.sessionUsage
             val existing = prev.byProvider[providerKey] ?: 0
+            val allExact = if (prev.totalMessages == 0) usage.isExact else prev.hasExactCount && usage.isExact
             state.copy(
                 sessionUsage = prev.copy(
                     totalMessages = prev.totalMessages + 1,
                     totalPromptTokens = prev.totalPromptTokens + usage.promptTokens,
                     totalCompletionTokens = prev.totalCompletionTokens + usage.completionTokens,
-                    hasExactCount = prev.hasExactCount || usage.isExact,
+                    hasExactCount = allExact,
                     byProvider = prev.byProvider + (providerKey to (existing + usage.totalTokens))
                 )
             )

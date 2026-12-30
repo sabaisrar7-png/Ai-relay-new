@@ -349,7 +349,10 @@ fun AppShell(
                             onToggleFreeRouters = { accountStore.setFreeRoutersEnabled(it) },
                             onToggleExtraBuiltIn = { p, en -> accountStore.setExtraBuiltInEnabled(p, en) },
                             onAddCustomTab = { name, url -> accountStore.addCustomTab(name, url) },
-                            onRemoveCustomTab = { accountStore.removeCustomTab(it) },
+                            onRemoveCustomTab = { id ->
+                                accountStore.removeCustomTab(id)
+                                webViewPool.removeAndDestroy(webViewPool.keyForCustom(id))
+                            },
                             onMarkIntroOpened = { accountStore.markIntroProviderOpened(it) },
                             onRerunIntro = { accountStore.resetOnboarding() },
                             onSignIn = triggerGoogleSignIn,
@@ -429,7 +432,10 @@ fun AppShell(
                         onToggleFreeRouters = { accountStore.setFreeRoutersEnabled(it) },
                         onToggleExtraBuiltIn = { p, en -> accountStore.setExtraBuiltInEnabled(p, en) },
                         onAddCustomTab = { name, url -> accountStore.addCustomTab(name, url) },
-                        onRemoveCustomTab = { accountStore.removeCustomTab(it) },
+                        onRemoveCustomTab = { id ->
+                            accountStore.removeCustomTab(id)
+                            webViewPool.removeAndDestroy(webViewPool.keyForCustom(id))
+                        },
                         onMarkIntroOpened = { accountStore.markIntroProviderOpened(it) },
                         onRerunIntro = { accountStore.resetOnboarding() },
                         onSignIn = triggerGoogleSignIn,
