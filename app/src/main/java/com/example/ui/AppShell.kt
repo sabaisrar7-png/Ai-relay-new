@@ -48,7 +48,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.AccountPreferencesStore
+import com.example.data.AccountPrefsState
 import com.example.data.AiProvider
+import com.example.data.CustomAiTab
 import com.example.data.GeminiAiRepository
 import com.example.data.GeminiMode
 import com.example.data.LocalKeyVault
@@ -102,6 +105,17 @@ fun AppShell(
     val openRouterRepo = remember(keyVault) { OpenRouterRepository(keyVault) }
     val exportManager = remember(context) { Media3ExportManager(context.applicationContext) }
 
+    val accountStore = remember(context) { AccountPreferencesStore(context) }
+    val accountState by accountStore.state.collectAsStateWithLifecycle()
+
+    val defaultsPrefs = remember(context) {
+        context.getSharedPreferences(AccountPreferencesStore.PREFS_NAME, android.content.Context.MODE_PRIVATE)
+    }
+    val initialTeamPresetId = remember(defaultsPrefs, isFirebaseConfigured) {
+        defaultsPrefs.getString("default_team_preset_id", null)
+            ?: com.example.data.TeamPreset.ID_CLAUDE_SCRIPT_GEMINI
+    }
+
     val chatVm: ChatRelayViewModel = viewModel(
         key = "chat_$currentUserId",
         factory = viewModelFactory {
@@ -110,11 +124,13 @@ fun AppShell(
                     geminiRepo = geminiRepo,
                     openRouterRepo = openRouterRepo,
                     keyVault = keyVault,
-                    isFirebaseConfigured = isFirebaseConfigured
+                    isFirebaseConfigured = isFirebaseConfigured,
+                    initialFreeRoutersEnabled = accountStore.state.value.freeRoutersEnabled
                 )
             }
         }
     )
+
     val teamVm: TeamViewModel = viewModel(
         key = "team_$currentUserId",
         factory = viewModelFactory {
@@ -124,7 +140,9 @@ fun AppShell(
                     openRouterRepo = openRouterRepo,
                     prefsRepo = prefsRepo,
                     keyVault = keyVault,
-                    isFirebaseConfigured = isFirebaseConfigured
+                    isFirebaseConfigured = isFirebaseConfigured,
+                    initialPresetId = initialTeamPresetId,
+                    initialFreeRoutersEnabled = accountStore.state.value.freeRoutersEnabled
                 )
             }
         }
@@ -145,7 +163,8 @@ fun AppShell(
                     prefsRepo = prefsRepo,
                     keyVault = keyVault,
                     isFirebaseConfigured = isFirebaseConfigured,
-                    isSignedIn = isSignedIn
+                    isSignedIn = isSignedIn,
+                    defaultsPrefs = defaultsPrefs
                 )
             }
         }
@@ -165,6 +184,12 @@ fun AppShell(
     val settingsState by settingsVm.uiState.collectAsStateWithLifecycle()
     val hasOpenRouterKey by keyVault.hasOpenRouterKey.collectAsStateWithLifecycle()
 
+    // Propagate Free Agent Routers master toggle (OFF by default) into Chat and Team VMs
+    LaunchedEffect(accountState.freeRoutersEnabled) {
+        chatVm.setFreeRoutersEnabled(accountState.freeRoutersEnabled)
+        teamVm.setFreeRoutersEnabled(accountState.freeRoutersEnabled)
+    }
+
     // Apply Firestore-synced defaults into Chat when signed in & preferences update
     LaunchedEffect(settingsState.preferences, canSyncFirestore) {
         if (canSyncFirestore) {
@@ -178,8 +203,27 @@ fun AppShell(
         }
     }
 
+    // Apply updated default Team mix immediately when user changes it in Settings
+    var lastAppliedTeamDefault by remember { mutableStateOf(initialTeamPresetId) }
+    LaunchedEffect(settingsState.defaultTeamPresetId) {
+        if (settingsState.defaultTeamPresetId != lastAppliedTeamDefault) {
+            lastAppliedTeamDefault = settingsState.defaultTeamPresetId
+            teamVm.applyDefaultPresetById(settingsState.defaultTeamPresetId)
+        }
+    }
+
     var activeTab by remember { mutableStateOf(StudioTab.CHAT) }
     var isSigningIn by remember { mutableStateOf(false) }
+
+    if (!accountState.onboardingCompleted) {
+        OnboardingIntroScreen(
+            webViewPool = webViewPool,
+            openedProviders = accountState.openedIntroProviders,
+            onMarkOpened = { accountStore.markIntroProviderOpened(it) },
+            onComplete = { accountStore.completeOnboarding() }
+        )
+        return
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -295,12 +339,19 @@ fun AppShell(
                             videoVm = videoVm,
                             settingsVm = settingsVm,
                             webViewPool = webViewPool,
+                            accountState = accountState,
                             hasOpenRouterKey = hasOpenRouterKey,
                             hapticsEnabled = settingsState.preferences.hapticsEnabled,
                             isFirebaseConfigured = isFirebaseConfigured,
                             isSignedIn = isSignedIn,
                             isSigningIn = isSigningIn,
                             userEmail = userEmail,
+                            onToggleFreeRouters = { accountStore.setFreeRoutersEnabled(it) },
+                            onToggleExtraBuiltIn = { p, en -> accountStore.setExtraBuiltInEnabled(p, en) },
+                            onAddCustomTab = { name, url -> accountStore.addCustomTab(name, url) },
+                            onRemoveCustomTab = { accountStore.removeCustomTab(it) },
+                            onMarkIntroOpened = { accountStore.markIntroProviderOpened(it) },
+                            onRerunIntro = { accountStore.resetOnboarding() },
                             onSignIn = triggerGoogleSignIn,
                             onSignOut = triggerSignOut,
                             onOpenSettings = {
@@ -319,10 +370,11 @@ fun AppShell(
                     androidx.compose.foundation.layout.Column {
                         androidx.compose.material3.HorizontalDivider(
                             thickness = 1.dp,
-                            color = com.example.ui.theme.HairlineSubtle
+                            color = com.example.ui.theme.HairlineOutline.copy(alpha = 0.65f)
                         )
                         NavigationBar(
-                            containerColor = ObsidianBg,
+                            containerColor = androidx.compose.ui.graphics.Color(0xFF0C0C11),
+                            tonalElevation = 0.dp,
                             windowInsets = WindowInsets.navigationBars
                         ) {
                             StudioTab.entries.forEach { tab ->
@@ -343,7 +395,7 @@ fun AppShell(
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = CobaltBright,
                                         selectedTextColor = CobaltBright,
-                                        indicatorColor = CobaltContainer,
+                                        indicatorColor = CobaltContainer.copy(alpha = 0.9f),
                                         unselectedIconColor = SlateMuted,
                                         unselectedTextColor = SlateMuted
                                     ),
@@ -367,12 +419,19 @@ fun AppShell(
                         videoVm = videoVm,
                         settingsVm = settingsVm,
                         webViewPool = webViewPool,
+                        accountState = accountState,
                         hasOpenRouterKey = hasOpenRouterKey,
                         hapticsEnabled = settingsState.preferences.hapticsEnabled,
                         isFirebaseConfigured = isFirebaseConfigured,
                         isSignedIn = isSignedIn,
                         isSigningIn = isSigningIn,
                         userEmail = userEmail,
+                        onToggleFreeRouters = { accountStore.setFreeRoutersEnabled(it) },
+                        onToggleExtraBuiltIn = { p, en -> accountStore.setExtraBuiltInEnabled(p, en) },
+                        onAddCustomTab = { name, url -> accountStore.addCustomTab(name, url) },
+                        onRemoveCustomTab = { accountStore.removeCustomTab(it) },
+                        onMarkIntroOpened = { accountStore.markIntroProviderOpened(it) },
+                        onRerunIntro = { accountStore.resetOnboarding() },
                         onSignIn = triggerGoogleSignIn,
                         onSignOut = triggerSignOut,
                         onOpenSettings = {
@@ -395,12 +454,19 @@ private fun ActiveTabContent(
     videoVm: VideoEditorViewModel,
     settingsVm: SettingsViewModel,
     webViewPool: RelayWebViewPool,
+    accountState: AccountPrefsState,
     hasOpenRouterKey: Boolean,
     hapticsEnabled: Boolean,
     isFirebaseConfigured: Boolean,
     isSignedIn: Boolean,
     isSigningIn: Boolean,
     userEmail: String?,
+    onToggleFreeRouters: (Boolean) -> Unit,
+    onToggleExtraBuiltIn: (AiProvider, Boolean) -> Unit,
+    onAddCustomTab: (name: String, url: String) -> Result<CustomAiTab>,
+    onRemoveCustomTab: (String) -> Unit,
+    onMarkIntroOpened: (String) -> Unit,
+    onRerunIntro: () -> Unit,
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
     onOpenSettings: () -> Unit
@@ -410,22 +476,36 @@ private fun ActiveTabContent(
             viewModel = chatVm,
             webViewPool = webViewPool,
             hasOpenRouterKey = hasOpenRouterKey,
+            freeRoutersEnabled = accountState.freeRoutersEnabled,
+            enabledExtraBuiltIns = accountState.enabledExtraBuiltIns,
+            customTabs = accountState.customTabs,
             hapticsEnabled = hapticsEnabled,
             isFirebaseConfigured = isFirebaseConfigured,
             isSignedIn = isSignedIn,
             onSignIn = onSignIn,
             onOpenSettings = onOpenSettings
         )
-        StudioTab.TEAM -> TeamScreen(viewModel = teamVm)
+        StudioTab.TEAM -> TeamScreen(
+            viewModel = teamVm,
+            hasOpenRouterKey = hasOpenRouterKey,
+            isFirebaseConfigured = isFirebaseConfigured
+        )
         StudioTab.STUDIO_3D -> Studio3DScreen(viewModel = studio3DVm)
         StudioTab.VIDEO -> VideoEditorScreen(viewModel = videoVm)
         StudioTab.SETTINGS -> SettingsScreen(
             viewModel = settingsVm,
             webViewPool = webViewPool,
+            accountState = accountState,
             isFirebaseConfigured = isFirebaseConfigured,
             isSignedIn = isSignedIn,
             isSigningIn = isSigningIn,
             userEmail = userEmail,
+            onToggleFreeRouters = onToggleFreeRouters,
+            onToggleExtraBuiltIn = onToggleExtraBuiltIn,
+            onAddCustomTab = onAddCustomTab,
+            onRemoveCustomTab = onRemoveCustomTab,
+            onMarkIntroOpened = onMarkIntroOpened,
+            onRerunIntro = onRerunIntro,
             onSignIn = onSignIn,
             onSignOut = onSignOut
         )

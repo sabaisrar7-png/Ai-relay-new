@@ -28,12 +28,22 @@ class RelayWebViewPool(
     private val appContext: Context,
     private val onBlockedExternalLaunch: (String) -> Unit
 ) {
-    private val views = mutableMapOf<AiProvider, WebView>()
+    private val views = mutableMapOf<String, WebView>()
+    private val urls = mutableMapOf<String, String>()
 
-    @SuppressLint("SetJavaScriptEnabled")
+    fun keyForProvider(provider: AiProvider): String = "builtin_${provider.name}"
+    fun keyForCustom(tabId: String): String = "custom_$tabId"
+
     fun getOrCreate(provider: AiProvider): WebView {
         require(provider.supportsWebView) { "Gemini does not use a WebView tab." }
-        return views.getOrPut(provider) {
+        val targetUrl = requireNotNull(provider.webUrl) { "Provider has no WebView URL." }
+        return getOrCreateByKey(keyForProvider(provider), targetUrl)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    fun getOrCreateByKey(key: String, initialUrl: String): WebView {
+        urls[key] = initialUrl
+        return views.getOrPut(key) {
             val webView = WebView(appContext)
             val cookieManager = CookieManager.getInstance()
             cookieManager.setAcceptCookie(true)
@@ -72,7 +82,12 @@ class RelayWebViewPool(
                 }
             }
 
-            provider.webUrl?.let { webView.loadUrl(it) }
+            val parsed = runCatching { Uri.parse(initialUrl) }.getOrNull()
+            if (parsed?.scheme?.lowercase() == "https" && !parsed.host.isNullOrBlank()) {
+                webView.loadUrl(initialUrl)
+            } else {
+                onBlockedExternalLaunch("Blocked non-HTTPS AI tab URL.")
+            }
             webView
         }
     }
@@ -85,32 +100,54 @@ class RelayWebViewPool(
         views.values.forEach { it.clearCache(true) }
         CookieManager.getInstance().removeAllCookies {
             CookieManager.getInstance().flush()
-            views.forEach { (provider, webView) ->
-                provider.webUrl?.let { webView.loadUrl(it) }
+            views.forEach { (key, webView) ->
+                val targetUrl = urls[key] ?: return@forEach
+                val parsed = runCatching { Uri.parse(targetUrl) }.getOrNull()
+                if (parsed?.scheme?.lowercase() == "https" && !parsed.host.isNullOrBlank()) {
+                    webView.loadUrl(targetUrl)
+                }
             }
             onCleared()
         }
     }
 
     fun reload(provider: AiProvider) {
-        views[provider]?.reload()
+        reloadByKey(keyForProvider(provider))
     }
 
-    fun canGoBack(provider: AiProvider): Boolean = views[provider]?.canGoBack() == true
+    fun reloadByKey(key: String) {
+        views[key]?.reload()
+    }
+
+    fun canGoBack(provider: AiProvider): Boolean = canGoBackByKey(keyForProvider(provider))
+
+    fun canGoBackByKey(key: String): Boolean = views[key]?.canGoBack() == true
 
     fun goBack(provider: AiProvider) {
-        views[provider]?.goBack()
+        goBackByKey(keyForProvider(provider))
+    }
+
+    fun goBackByKey(key: String) {
+        views[key]?.goBack()
+    }
+
+    fun removeAndDestroy(key: String) {
+        flushCookies()
+        views.remove(key)?.destroy()
+        urls.remove(key)
     }
 
     fun destroyAll() {
         flushCookies()
         views.values.forEach { it.destroy() }
         views.clear()
+        urls.clear()
     }
 
     companion object {
         fun openGeminiCustomTab(context: Context) {
             val url = AiProvider.GEMINI.webUrl ?: return
+            val uri = Uri.parse(url)
             val colorScheme = CustomTabColorSchemeParams.Builder()
                 .setToolbarColor(Color.parseColor("#09090B"))
                 .setNavigationBarColor(Color.parseColor("#09090B"))
@@ -120,7 +157,14 @@ class RelayWebViewPool(
                 .setDefaultColorSchemeParams(colorScheme)
                 .setShowTitle(true)
                 .build()
-            customTabsIntent.launchUrl(context, Uri.parse(url))
+            runCatching {
+                customTabsIntent.launchUrl(context, uri)
+            }.onFailure {
+                val browserIntent = android.content.Intent(android.content.Intent.ACTION_VIEW, uri).apply {
+                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runCatching { context.startActivity(browserIntent) }
+            }
         }
     }
 }

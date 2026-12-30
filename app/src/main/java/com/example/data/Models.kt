@@ -37,12 +37,87 @@ enum class GeminiMode(val displayName: String, val modelId: String, val descript
     }
 }
 
+enum class ReasoningEffort(
+    val displayName: String,
+    val apiValue: String,
+    val maxTokens: Int
+) {
+    LOW("Low", "low", 768),
+    MEDIUM("Medium", "medium", 1536),
+    HIGH("High", "high", 2560)
+}
+
+enum class GeminiTaskMode(val displayName: String) {
+    CHAT("Chat"),
+    TASK("Task")
+}
+
+data class UsageMetrics(
+    val promptTokens: Int = 0,
+    val completionTokens: Int = 0,
+    val isExact: Boolean = false
+) {
+    val totalTokens: Int get() = promptTokens + completionTokens
+
+    fun shortLabel(): String {
+        val prefix = if (isExact) "" else "~"
+        return "$prefix$totalTokens tok"
+    }
+
+    companion object {
+        fun estimateFromText(prompt: String, completion: String): UsageMetrics = UsageMetrics(
+            promptTokens = estimateTokens(prompt),
+            completionTokens = estimateTokens(completion),
+            isExact = false
+        )
+
+        fun estimateTokens(text: String): Int {
+            val len = text.trim().length
+            if (len == 0) return 0
+            return (len / 4).coerceAtLeast(1)
+        }
+    }
+}
+
+data class SessionUsage(
+    val totalMessages: Int = 0,
+    val totalPromptTokens: Int = 0,
+    val totalCompletionTokens: Int = 0,
+    val hasExactCount: Boolean = false,
+    val byProvider: Map<String, Int> = emptyMap()
+) {
+    val totalTokens: Int get() = totalPromptTokens + totalCompletionTokens
+}
+
+enum class ModelProviderGroup(val displayName: String) {
+    GEMINI_NATIVE("Gemini"),
+    CLAUDE("Claude"),
+    CHATGPT("ChatGPT"),
+    CODEX("Codex"),
+    GEMINI_API("Gemini API"),
+    GROK("Grok"),
+    FREE("Free ($0)");
+
+    companion object {
+        fun inferFromId(id: String): ModelProviderGroup = when {
+            id.endsWith(":free") -> FREE
+            id.startsWith("anthropic/") -> CLAUDE
+            "codex" in id.lowercase() || "astra" in id.lowercase() -> CODEX
+            id.startsWith("openai/") -> CHATGPT
+            id.startsWith("google/gemini") -> GEMINI_API
+            id.startsWith("x-ai/") -> GROK
+            else -> CHATGPT
+        }
+    }
+}
+
 data class OpenRouterModel(
     val id: String,
     val label: String,
     val shortBadge: String,
     val isFree: Boolean,
-    val maxTokensCap: Int = 1024
+    val maxTokensCap: Int = 1024,
+    val group: ModelProviderGroup = ModelProviderGroup.inferFromId(id)
 )
 
 object OpenRouterModelCatalog {
@@ -56,44 +131,102 @@ object OpenRouterModelCatalog {
             label = "Gemma 4 31B",
             shortBadge = "$0",
             isFree = true,
-            maxTokensCap = 1024
+            maxTokensCap = 1024,
+            group = ModelProviderGroup.FREE
         ),
         OpenRouterModel(
             id = GLM_5_3_FREE,
             label = "GLM 5.3",
             shortBadge = "$0",
             isFree = true,
-            maxTokensCap = 1024
+            maxTokensCap = 1024,
+            group = ModelProviderGroup.FREE
         ),
         OpenRouterModel(
             id = NEMOTRON_ULTRA_FREE,
             label = "Nemotron 3 Ultra",
             shortBadge = "$0",
             isFree = true,
-            maxTokensCap = 1024
+            maxTokensCap = 1024,
+            group = ModelProviderGroup.FREE
         ),
         OpenRouterModel(
             id = "deepseek/deepseek-r1-0528:free",
             label = "DeepSeek R1",
             shortBadge = "$0",
             isFree = true,
-            maxTokensCap = 1024
+            maxTokensCap = 1024,
+            group = ModelProviderGroup.FREE
         ),
         OpenRouterModel(
             id = "qwen/qwen3-235b-a22b:free",
             label = "Qwen 3 235B",
             shortBadge = "$0",
             isFree = true,
-            maxTokensCap = 1024
+            maxTokensCap = 1024,
+            group = ModelProviderGroup.FREE
         ),
         OpenRouterModel(
             id = "meta-llama/llama-4-maverick:free",
             label = "Llama 4 Maverick",
             shortBadge = "$0",
             isFree = true,
-            maxTokensCap = 1024
+            maxTokensCap = 1024,
+            group = ModelProviderGroup.FREE
         )
     )
+
+    val claudeModels: List<OpenRouterModel> = listOf(
+        OpenRouterModel("anthropic/claude-opus-4.1", "Claude Opus 4.1", "API", false, 2048, ModelProviderGroup.CLAUDE),
+        OpenRouterModel("anthropic/claude-sonnet-4.5", "Claude Sonnet 4.5", "API", false, 2048, ModelProviderGroup.CLAUDE),
+        OpenRouterModel("anthropic/claude-haiku-4.5", "Claude Haiku 4.5", "API", false, 1536, ModelProviderGroup.CLAUDE),
+        OpenRouterModel("anthropic/claude-sonnet-4", "Claude Sonnet 4", "API", false, 2048, ModelProviderGroup.CLAUDE),
+        OpenRouterModel("anthropic/claude-opus-4", "Claude Opus 4", "API", false, 2048, ModelProviderGroup.CLAUDE),
+        OpenRouterModel("anthropic/claude-3.7-sonnet", "Claude 3.7 Sonnet", "API", false, 2048, ModelProviderGroup.CLAUDE),
+        OpenRouterModel("anthropic/claude-3.5-sonnet", "Claude 3.5 Sonnet", "API", false, 2048, ModelProviderGroup.CLAUDE),
+        OpenRouterModel("anthropic/claude-3.5-haiku", "Claude 3.5 Haiku", "API", false, 1024, ModelProviderGroup.CLAUDE)
+    )
+
+    val codexModels: List<OpenRouterModel> = listOf(
+        OpenRouterModel("openai/gpt-6.3-astra", "GPT-6.3 Astra (Codex)", "API", false, 3072, ModelProviderGroup.CODEX),
+        OpenRouterModel("openai/gpt-5-codex", "GPT-5 Codex", "API", false, 2560, ModelProviderGroup.CODEX),
+        OpenRouterModel("openai/gpt-5.1-codex-mini", "GPT-5.1 Codex Mini", "API", false, 2048, ModelProviderGroup.CODEX),
+        OpenRouterModel("openai/codex-mini-latest", "Codex Mini", "API", false, 2048, ModelProviderGroup.CODEX)
+    )
+
+    val chatGptModels: List<OpenRouterModel> = listOf(
+        OpenRouterModel("openai/gpt-5", "GPT-5", "API", false, 2048, ModelProviderGroup.CHATGPT),
+        OpenRouterModel("openai/gpt-5-mini", "GPT-5 Mini", "API", false, 1536, ModelProviderGroup.CHATGPT),
+        OpenRouterModel("openai/gpt-5-nano", "GPT-5 Nano", "API", false, 1024, ModelProviderGroup.CHATGPT),
+        OpenRouterModel("openai/gpt-4.1", "GPT-4.1", "API", false, 2048, ModelProviderGroup.CHATGPT),
+        OpenRouterModel("openai/gpt-4.1-mini", "GPT-4.1 Mini", "API", false, 1536, ModelProviderGroup.CHATGPT),
+        OpenRouterModel("openai/gpt-4o", "GPT-4o", "API", false, 2048, ModelProviderGroup.CHATGPT),
+        OpenRouterModel("openai/gpt-4o-mini", "GPT-4o mini", "API", false, 1024, ModelProviderGroup.CHATGPT),
+        OpenRouterModel("openai/o3", "o3 (Reasoning)", "API", false, 2048, ModelProviderGroup.CHATGPT),
+        OpenRouterModel("openai/o3-mini", "o3-mini", "API", false, 1536, ModelProviderGroup.CHATGPT),
+        OpenRouterModel("openai/o4-mini", "o4-mini", "API", false, 1536, ModelProviderGroup.CHATGPT)
+    )
+
+    val geminiApiModels: List<OpenRouterModel> = listOf(
+        OpenRouterModel("google/gemini-2.5-pro", "Gemini 2.5 Pro", "API", false, 2048, ModelProviderGroup.GEMINI_API),
+        OpenRouterModel("google/gemini-2.5-flash", "Gemini 2.5 Flash", "API", false, 2048, ModelProviderGroup.GEMINI_API),
+        OpenRouterModel("google/gemini-2.5-flash-lite", "Gemini 2.5 Flash-Lite", "API", false, 1024, ModelProviderGroup.GEMINI_API),
+        OpenRouterModel("google/gemini-2.0-flash-001", "Gemini 2.0 Flash", "API", false, 1024, ModelProviderGroup.GEMINI_API)
+    )
+
+    val multiProviderModels: List<OpenRouterModel> = listOf(
+        OpenRouterModel("openai/gpt-4o-mini", "ChatGPT (GPT-4o mini)", "API", false, 1024, ModelProviderGroup.CHATGPT),
+        OpenRouterModel("anthropic/claude-3.5-haiku", "Claude 3.5 Haiku", "API", false, 1024, ModelProviderGroup.CLAUDE),
+        OpenRouterModel("google/gemini-2.5-flash", "Gemini 2.5 Flash", "API", false, 1024, ModelProviderGroup.GEMINI_API),
+        OpenRouterModel("x-ai/grok-3-mini", "Grok 3 Mini", "API", false, 1024, ModelProviderGroup.GROK)
+    )
+
+    val curatedApiModels: List<OpenRouterModel> =
+        (claudeModels + codexModels + chatGptModels + geminiApiModels + multiProviderModels)
+            .distinctBy { it.id }
+
+    val allChatModels: List<OpenRouterModel> =
+        (verifiedFreeModels + curatedApiModels).distinctBy { it.id }
 
     val tripleCompareDefaults: List<OpenRouterModel> = listOf(
         verifiedFreeModels[0],
@@ -103,14 +236,16 @@ object OpenRouterModelCatalog {
 
     val defaultModel: OpenRouterModel = verifiedFreeModels[0]
 
-    fun findById(id: String): OpenRouterModel =
-        verifiedFreeModels.firstOrNull { it.id == id } ?: OpenRouterModel(
-            id = id,
-            label = id.substringAfter('/').ifBlank { id },
-            shortBadge = if (id.endsWith(":free")) "$0" else "API",
-            isFree = id.endsWith(":free"),
-            maxTokensCap = 1024
-        )
+    fun findById(id: String, dynamicModels: List<OpenRouterModel> = emptyList()): OpenRouterModel =
+        dynamicModels.firstOrNull { it.id == id }
+            ?: allChatModels.firstOrNull { it.id == id }
+            ?: OpenRouterModel(
+                id = id,
+                label = id.substringAfter('/').ifBlank { id },
+                shortBadge = if (id.endsWith(":free")) "$0" else "API",
+                isFree = id.endsWith(":free"),
+                maxTokensCap = 1024
+            )
 }
 
 enum class InferenceEngine(val label: String) {
@@ -150,8 +285,43 @@ data class TeamPreset(
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     companion object {
+        const val ID_BEST_TOGETHER_FREE = "builtin_best_free"
+        const val ID_CLAUDE_SCRIPT_GEMINI = "builtin_claude_script_gemini"
+        const val ID_FREE_CHAIN = "builtin_free"
+        const val ID_GEMINI_CHAIN = "builtin_gemini"
+
+        fun claudeScriptGeminiPreset(): TeamPreset = TeamPreset(
+            id = ID_CLAUDE_SCRIPT_GEMINI,
+            title = "Claude → Script → Gemini",
+            description = "Claude writes script -> ChatGPT sharpens hooks -> Gemini polishes final",
+            step1Role = "Script Writer",
+            step2Role = "Structure & Hooks",
+            step3Role = "Final Polish",
+            step1ModelId = "anthropic/claude-3.5-haiku",
+            step2ModelId = "openai/gpt-4o-mini",
+            step3ModelId = "gemini:BALANCED",
+            step1PromptTemplate = "Write an engaging, crisp first draft script for:\n{{goal}}",
+            step2PromptTemplate = "Improve pacing, tighten the hook, and add clear section beats to this script:\n{{prev}}",
+            step3PromptTemplate = "Polish this into a clean, ready-to-publish final script with a short summary:\n{{prev}}"
+        )
+
+        fun bestTogetherFreePreset(): TeamPreset = TeamPreset(
+            id = ID_BEST_TOGETHER_FREE,
+            title = "Best Together ($0)",
+            description = "Gemma 4 drafts -> DeepSeek R1 reasons -> Qwen 3 polishes ($0 free)",
+            step1Role = "Script & Plan",
+            step2Role = "Deep Reasoner",
+            step3Role = "Polish & Final",
+            step1ModelId = OpenRouterModelCatalog.GEMMA_4_FREE,
+            step2ModelId = "deepseek/deepseek-r1-0528:free",
+            step3ModelId = "qwen/qwen3-235b-a22b:free",
+            step1PromptTemplate = "Create a strong structured draft and key talking points for:\n{{goal}}",
+            step2PromptTemplate = "Stress-test logic, add concrete examples, and fill any gaps in:\n{{prev}}",
+            step3PromptTemplate = "Rewrite this into a sharp, clear, ready-to-use final result:\n{{prev}}"
+        )
+
         fun defaultFreePreset(): TeamPreset = TeamPreset(
-            id = "builtin_free",
+            id = ID_FREE_CHAIN,
             title = "3× $0 Free Chain",
             description = "Gemma 4 31B -> GLM 5.3 -> Nemotron 3 Ultra",
             step1Role = "Architect",
@@ -163,7 +333,7 @@ data class TeamPreset(
         )
 
         fun defaultGeminiPreset(): TeamPreset = TeamPreset(
-            id = "builtin_gemini",
+            id = ID_GEMINI_CHAIN,
             title = "Gemini Studio Chain",
             description = "Keyless Firebase AI Logic 3-step pipeline",
             step1Role = "Strategist",
@@ -173,7 +343,87 @@ data class TeamPreset(
             step2ModelId = "gemini:BALANCED",
             step3ModelId = "gemini:FAST"
         )
+
+        fun builtInPresets(): List<TeamPreset> = listOf(
+            claudeScriptGeminiPreset(),
+            bestTogetherFreePreset(),
+            defaultFreePreset(),
+            defaultGeminiPreset()
+        )
+
+        fun findBuiltInById(id: String, preferGemini: Boolean = false): TeamPreset =
+            builtInPresets().firstOrNull { it.id == id }
+                ?: if (preferGemini) defaultGeminiPreset() else bestTogetherFreePreset()
     }
+}
+
+data class PromptStarterTemplate(
+    val id: String,
+    val label: String,
+    val generatedGoal: String,
+    val step1Role: String,
+    val step2Role: String,
+    val step3Role: String,
+    val recommendedPresetId: String
+)
+
+object PromptStarterCatalog {
+    val starters: List<PromptStarterTemplate> = listOf(
+        PromptStarterTemplate(
+            id = "reel_script",
+            label = "Reel / YT Script",
+            generatedGoal = "Write a high-retention 60-second video script with a strong 3-second hook, 3 punchy visual beats, on-screen captions, and a clear call to action about: [insert topic].",
+            step1Role = "Script Writer",
+            step2Role = "Hook Editor",
+            step3Role = "Final Polish",
+            recommendedPresetId = TeamPreset.ID_CLAUDE_SCRIPT_GEMINI
+        ),
+        PromptStarterTemplate(
+            id = "app_spec",
+            label = "App Feature Spec",
+            generatedGoal = "Design a clean mobile app feature spec covering user flow, edge cases, UI layout hierarchy, data model, and a realistic 3-step build checklist for: [insert feature].",
+            step1Role = "Architect",
+            step2Role = "UX & Edge Cases",
+            step3Role = "Tech Reviewer",
+            recommendedPresetId = TeamPreset.ID_BEST_TOGETHER_FREE
+        ),
+        PromptStarterTemplate(
+            id = "code_fix",
+            label = "Code & Bug Plan",
+            generatedGoal = "Analyze the root cause of a tricky bug, propose a minimal safe fix with clear code steps, and list quick test cases to prevent regressions for: [describe issue].",
+            step1Role = "Diagnostician",
+            step2Role = "Implementer",
+            step3Role = "Code Reviewer",
+            recommendedPresetId = TeamPreset.ID_BEST_TOGETHER_FREE
+        ),
+        PromptStarterTemplate(
+            id = "social_post",
+            label = "Thread / Post",
+            generatedGoal = "Turn a rough idea into a punchy 5-part post/thread with a scroll-stopping opener, concrete takeaways, and zero fluff about: [insert idea].",
+            step1Role = "Draft Writer",
+            step2Role = "Clarity Editor",
+            step3Role = "Tone Polish",
+            recommendedPresetId = TeamPreset.ID_CLAUDE_SCRIPT_GEMINI
+        ),
+        PromptStarterTemplate(
+            id = "study_guide",
+            label = "Study Breakdown",
+            generatedGoal = "Explain a complex topic simply with an analogy, 5 key bullet points, a quick worked example, and 3 self-check quiz questions about: [insert topic].",
+            step1Role = "Explainer",
+            step2Role = "Example Maker",
+            step3Role = "Quiz Master",
+            recommendedPresetId = TeamPreset.ID_BEST_TOGETHER_FREE
+        ),
+        PromptStarterTemplate(
+            id = "blender_scene",
+            label = "3D Scene Plan",
+            generatedGoal = "Plan a dark matte-studio 3D scene for Blender 4.x with hero geometry, Principled BSDF materials (color, roughness, metallic, coat), 3-point lighting, and camera angle for: [insert concept].",
+            step1Role = "Concept Artist",
+            step2Role = "Lighting & PBR",
+            step3Role = "bpy Checklist",
+            recommendedPresetId = TeamPreset.ID_CLAUDE_SCRIPT_GEMINI
+        )
+    )
 }
 
 sealed interface UiState<out T> {
@@ -206,6 +456,11 @@ data class ChatMessage(
     val isStreaming: Boolean = false,
     val error: String? = null,
     val isPaymentRequired402: Boolean = false,
+    val relayProvider: AiProvider? = null,
+    val isTaskMode: Boolean = false,
+    val effort: ReasoningEffort = ReasoningEffort.MEDIUM,
+    val usage: UsageMetrics? = null,
+    val elapsedMs: Long = 0L,
     val compareColumns: List<CompareColumn> = emptyList(),
     val timestampMs: Long = System.currentTimeMillis()
 )
@@ -220,7 +475,9 @@ data class TeamStepState(
     val isStreaming: Boolean = false,
     val isDone: Boolean = false,
     val error: String? = null,
-    val isPaymentRequired402: Boolean = false
+    val isPaymentRequired402: Boolean = false,
+    val usage: UsageMetrics? = null,
+    val elapsedMs: Long = 0L
 )
 
 // 3D Studio Models

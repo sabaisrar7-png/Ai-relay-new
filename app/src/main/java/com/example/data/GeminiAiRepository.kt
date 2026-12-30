@@ -53,16 +53,37 @@ class GeminiAiRepository(
         text("You are AI Relay Studio's concise, accurate assistant. Respond clearly using clean plain text or lightweight markdown.")
     }
 
-    private fun createChatModel(modelName: String, level: ThinkingLevel): GenerativeModel =
+    private val taskSystemInstruction = content {
+        text(
+            "You are AI Relay Studio's structured Task Planner. For every request, respond with:\n" +
+                "1. Goal Summary (1 line)\n" +
+                "2. Action Checklist (numbered concrete steps using [ ] checkboxes)\n" +
+                "3. Key Risks or Edge Cases (2-3 bullets)\n" +
+                "4. Immediate Next Action (1 crisp sentence)"
+        )
+    }
+
+    private fun createChatModel(
+        modelName: String,
+        level: ThinkingLevel,
+        taskMode: GeminiTaskMode = GeminiTaskMode.CHAT
+    ): GenerativeModel =
         Firebase.ai.generativeModel(
             modelName = modelName,
-            systemInstruction = defaultSystemInstruction,
+            systemInstruction = if (taskMode == GeminiTaskMode.TASK) taskSystemInstruction else defaultSystemInstruction,
             generationConfig = generationConfig {
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = level
                 }
             }
         )
+
+    private fun mapEffortToThinkingLevel(effort: ReasoningEffort, isFastModel: Boolean): ThinkingLevel =
+        when (effort) {
+            ReasoningEffort.LOW -> if (isFastModel) ThinkingLevel.MINIMAL else ThinkingLevel.LOW
+            ReasoningEffort.MEDIUM -> ThinkingLevel.MEDIUM
+            ReasoningEffort.HIGH -> ThinkingLevel.HIGH
+        }
 
     private val primaryBalancedModel by lazy {
         // gemini-4-hydrogen defaults to HIGH and rejects MINIMAL with HTTP 400; LOW minimizes latency safely.
@@ -166,12 +187,32 @@ class GeminiAiRepository(
     suspend fun streamPrompt(
         prompt: String,
         mode: GeminiMode,
+        effort: ReasoningEffort = ReasoningEffort.MEDIUM,
+        taskMode: GeminiTaskMode = GeminiTaskMode.CHAT,
         onChunk: (accumulated: String, activeModelId: String) -> Unit
     ): String {
         requireConfigured()
+        val primaryModel = if (effort == ReasoningEffort.LOW && taskMode == GeminiTaskMode.CHAT) {
+            primaryBalancedModel
+        } else {
+            createChatModel(
+                modelName = GeminiMode.BALANCED.modelId,
+                level = mapEffortToThinkingLevel(effort, isFastModel = false),
+                taskMode = taskMode
+            )
+        }
+        val fastModel = if (effort == ReasoningEffort.LOW && taskMode == GeminiTaskMode.CHAT) {
+            fallbackFastModel
+        } else {
+            createChatModel(
+                modelName = GeminiMode.FAST.modelId,
+                level = mapEffortToThinkingLevel(effort, isFastModel = true),
+                taskMode = taskMode
+            )
+        }
         val fullText = runWithFallback(
-            primary = primaryBalancedModel,
-            fallback = fallbackFastModel,
+            primary = primaryModel,
+            fallback = fastModel,
             preferFastOnly = mode == GeminiMode.FAST
         ) { model, activeModelId ->
             val buffer = StringBuilder()

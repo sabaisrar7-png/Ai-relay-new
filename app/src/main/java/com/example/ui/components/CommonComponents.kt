@@ -120,8 +120,9 @@ fun StudioCard(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = containerColor,
+        tonalElevation = 1.dp,
         border = BorderStroke(1.dp, borderColor),
         content = content
     )
@@ -132,18 +133,36 @@ fun BrandLogoBadge(
     modifier: Modifier = Modifier,
     sizeDp: Int = 36
 ) {
-    Surface(
-        modifier = modifier.size(sizeDp.dp),
-        shape = RoundedCornerShape((sizeDp * 0.28f).dp),
-        color = Color(0xFF2563EB)
+    val corner = (sizeDp * 0.28f).dp
+    Box(
+        modifier = modifier
+            .size(sizeDp.dp)
+            .clip(RoundedCornerShape(corner))
+            .background(
+                brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                    colors = listOf(Color(0xFF3B82F6), Color(0xFF2563EB), Color(0xFF1D4ED8))
+                )
+            ),
+        contentAlignment = Alignment.Center
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = "AR",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
-            )
+        Surface(
+            modifier = Modifier.matchParentSize(),
+            shape = RoundedCornerShape(corner),
+            color = Color.Transparent,
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = "AR",
+                    style = if (sizeDp >= 44) {
+                        MaterialTheme.typography.titleMedium
+                    } else {
+                        MaterialTheme.typography.labelLarge
+                    },
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+            }
         }
     }
 }

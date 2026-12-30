@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 data class SettingsUiState(
     val preferences: UserPreferences = UserPreferences(),
     val savedPresets: List<TeamPreset> = emptyList(),
+    val defaultTeamPresetId: String = TeamPreset.ID_CLAUDE_SCRIPT_GEMINI,
     val syncStatus: String = "Syncing...",
     val isSynced: Boolean = false,
     val hasOpenRouterKey: Boolean = false,
@@ -32,13 +33,18 @@ class SettingsViewModel(
     private val prefsRepo: PreferencesRepository?,
     private val keyVault: LocalKeyVault,
     val isFirebaseConfigured: Boolean = true,
-    val isSignedIn: Boolean = false
+    val isSignedIn: Boolean = false,
+    private val defaultsPrefs: android.content.SharedPreferences? = null
 ) : ViewModel() {
+
+    private val initialTeamId = defaultsPrefs?.getString("default_team_preset_id", null)
+        ?: if (isFirebaseConfigured) TeamPreset.ID_CLAUDE_SCRIPT_GEMINI else TeamPreset.ID_BEST_TOGETHER_FREE
 
     private val _uiState = MutableStateFlow(
         SettingsUiState(
             hasOpenRouterKey = keyVault.hasOpenRouterKey.value,
             maskedKeyPreview = keyVault.maskedPreview(),
+            defaultTeamPresetId = initialTeamId,
             syncStatus = when {
                 !isFirebaseConfigured -> "Local mode — add google-services.json for optional sync"
                 !isSignedIn -> "Optional cloud sync — sign in anytime"
@@ -110,7 +116,19 @@ class SettingsViewModel(
     }
 
     fun updateDefaultOpenRouterModel(modelId: String) {
+        defaultsPrefs?.edit()?.putString("default_openrouter_model_id", modelId)?.apply()
         persistPrefs(openRouterModelId = modelId)
+    }
+
+    fun updateDefaultTeamPreset(presetId: String) {
+        defaultsPrefs?.edit()?.putString("default_team_preset_id", presetId)?.apply()
+        val preset = TeamPreset.findBuiltInById(presetId, preferGemini = isFirebaseConfigured)
+        _uiState.update {
+            it.copy(
+                defaultTeamPresetId = presetId,
+                feedbackMessage = "Default Team set to: ${preset.title}"
+            )
+        }
     }
 
     fun updateHaptics(enabled: Boolean) {
